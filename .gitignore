@@ -216,3 +216,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Things I added: 
+# Fortran temporary files: 
+*.o
+*.mod
+*.exe
+*.out
+
+# Results and things like this: 
+results/
+plot_results/

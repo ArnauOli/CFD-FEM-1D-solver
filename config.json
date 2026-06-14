@@ -1,0 +1,38 @@
+{
+    "mesh": {
+        "x_start": 0.0,
+        "x_end": 1.0,
+        "n_elements": 20
+
+    },
+
+    "physics": {
+        "gamma": 1.4,
+        "x_disc": 0.5,
+        "thr" : 0.5,
+
+        "left_state": {
+            "rho": 1.0,
+            "rho_vel": 0.0,
+            "rho_E": 2.5
+        },
+        "right_state": {
+            "rho": 0.125,
+            "rho_vel": 0.0,
+            "rho_E": 0.25
+        }
+        
+    },
+
+    "Elastic_solver":
+    {
+        "f_damp_fact": 0.4, 
+        "min_stifness": 1,
+        "max_stifness": 500
+    },
+
+    "numerics": {
+        "CFL": 0.9,
+        "t_final": 0.2
+    }
+}
