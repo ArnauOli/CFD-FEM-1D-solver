@@ -19,31 +19,33 @@ MODULE elastic_solver
     ! 5. Apply displacements: This functions returns the updated postion of each
     !    element, and the change in length of the element (%).
 
+    ! 6. Mesh velocity: This funcion calculates the velocity of each node, given the displacements and the dt.
+    ! (This works considering that the adaptation takes place in a single timestep)
+
     
 
 CONTAINS
     
     !------------------- FORCE VECTOR ---------------------------------------------------------------------
-    SUBROUTINE  force_vector(U, n_nodes, thr, force_loc, fdamp_fact)
+    SUBROUTINE  force_vector(U, n_nodes, thr, force_loc, fdamp_fact, shock_sens, f_damp_fact1)
 
         ! Declaration IN/OUT variables:
         DOUBLE PRECISION, INTENT(IN) :: U(:, :), thr
         INTEGER, INTENT(IN) :: n_nodes
-        DOUBLE PRECISION, ALLOCATABLE, INTENT(OUT) :: force_loc(:)
+        DOUBLE PRECISION, INTENT(IN) :: f_damp_fact1
+        DOUBLE PRECISION, INTENT(INOUT) :: force_loc(:)
         DOUBLE PRECISION, INTENT(INOUT) :: fdamp_fact
+        DOUBLE PRECISION, INTENT(INOUT) :: shock_sens(:)
 
         ! Local variables: 
-        DOUBLE PRECISION, ALLOCATABLE :: shock_sens(:)
         DOUBLE PRECISION :: shock_L, shock_R
         INTEGER ::nodes_damp, i, j, k, m, n
         
-        ALLOCATE(force_loc(n_nodes))
         force_loc = 0
         CALL shock_sensor(U, n_nodes, shock_sens)
 
-        PRINT *, "Shock sensor = ", shock_sens
 
-        CALL get_adecuate_F(n_nodes, fdamp_fact)
+        CALL get_adecuate_F(n_nodes, f_damp_fact1, fdamp_fact)
 
         nodes_damp = INT(n_nodes * fdamp_fact) + 1
 
@@ -105,45 +107,46 @@ CONTAINS
 
     !------------------- ADEQUATE FORCE DAMP-------------------------------------------------
 
-    SUBROUTINE get_adecuate_F(n_nodes, F_damp)
+    SUBROUTINE get_adecuate_F(n_nodes, F_damp1, F_damp)
         !In/out variables
+        DOUBLE PRECISION, INTENT(IN) :: F_damp1
         DOUBLE PRECISION, INTENT(INOUT) :: F_damp
         INTEGER, INTENT (IN) :: n_nodes
         
-        F_damp = F_damp*(0.5D0)**(LOG(DBLE(n_nodes)/10.0D0))
+        F_damp = F_damp1*(0.5D0)**(LOG10(DBLE(n_nodes)/10.0D0))
 
     END SUBROUTINE get_adecuate_F
 
 
     !------------------- ADEQUATE E -------------------------------------------------------
 
-    SUBROUTINE get_adecuate_E(n_nodes, E_max)
+    SUBROUTINE get_adecuate_E(n_nodes, E_max, E_max1)
         !In/out variables
         DOUBLE PRECISION, INTENT(INOUT) :: E_max
+        DOUBLE PRECISION, INTENT(IN) :: E_max1
         INTEGER, INTENT (IN) :: n_nodes
         
-        E_max = E_max*(7.5D0)**(LOG(DBLE(n_nodes)/10.0D0))
-
+        E_max = E_max1*(7.5D0)**(LOG10(DBLE(n_nodes)/10.0D0))
+        PRINT *, "E_max: ", E_max
     END SUBROUTINE get_adecuate_E
 
     !------------------- E setter ---------------------------------------------------------------------
 
-    SUBROUTINE set_E(n_nodes, force_loc, fdamp_fact, E_min, E_max, E_vector)
-
+    SUBROUTINE set_E(n_nodes, force_loc, fdamp_fact, E_min, E_max, E_vector, E_max1)
+        ! F damp is corrected when it reaches this subroutine, E_max isn't. 
         DOUBLE PRECISION, INTENT(IN) :: force_loc(:), E_min, fdamp_fact
         DOUBLE PRECISION, INTENT(INOUT) :: E_max
+        DOUBLE PRECISION, INTENT(IN) :: E_max1
         INTEGER, INTENT(IN) :: n_nodes
-        DOUBLE PRECISION, ALLOCATABLE, INTENT(OUT) :: E_vector(:)
+        DOUBLE PRECISION, INTENT(INOUT) :: E_vector(:)
 
         ! Local variables: 
         INTEGER :: n_damp_ele, i, j, k
         DOUBLE PRECISION :: slope
         
         ! We start by correcting the E_max: 
-        CALL get_adecuate_E(n_nodes, E_max)
+        CALL get_adecuate_E(n_nodes, E_max, E_max1)
 
-        ! We stablish the default E_min, which related to the element, not the node: 
-        ALLOCATE(E_vector(n_nodes - 1))
 
         ! We calculate the number of elements that will be damped 
         ! (Additional 30% of damping in the E compared to the force)
@@ -161,10 +164,10 @@ CONTAINS
         DO j = 1, n_nodes
             IF (force_loc(j) == 1.0D0) THEN
                 DO k = 1, n_damp_ele
-                    IF (E_vector(j - k + 1) > 0 .AND. E_vector(j - k + 1) < n_nodes - 1 ) THEN
+                    IF ((j - k + 1) > 0 .AND. (j - k + 1) < n_nodes - 1 ) THEN
                         E_vector(j-k + 1) = MAX(E_min + slope*(n_damp_ele - k + 1), E_vector(j-k + 1))
                     END IF
-                    IF (E_vector(j + k - 1) > 0 .AND. E_vector(j + k - 1) < n_nodes - 1) THEN
+                    IF ((j + k - 1) > 0 .AND. (j + k - 1) < n_nodes - 1) THEN
                         E_vector(j + k - 1) = MAX(E_min + slope * (n_damp_ele - k + 1), E_vector(j + k -1))
                     END IF
                 END DO
@@ -183,7 +186,7 @@ CONTAINS
         ! In and out variables: 
         DOUBLE PRECISION, INTENT(IN) :: force_loc(:), E_vect(:)
         INTEGER, INTENT(IN) :: n_nodes
-        DOUBLE PRECISION, ALLOCATABLE, INTENT(OUT) :: disp(:)
+        DOUBLE PRECISION, INTENT(INOUT) :: disp(:)
 
         ! Local variables: 
         INTEGER :: i, info
@@ -191,7 +194,7 @@ CONTAINS
         
         
         !Now we generate the mass matrix: 
-        ALLOCATE(sup_D(n_nodes - 1), main_D(n_nodes), inf_D(n_nodes - 1), helper(n_nodes), disp(n_nodes))
+        ALLOCATE(sup_D(n_nodes - 1), main_D(n_nodes), inf_D(n_nodes - 1), helper(n_nodes))
         
         ! In order to solve the system, we need the diagonal and both the superior and 
         ! inferior diagonals of the mass matrix: 
@@ -227,19 +230,18 @@ CONTAINS
             PRINT *, "There has been a problem solving the elasticity. Info =", info
             disp = 0.0D0
         END IF
-
+        DEALLOCATE(sup_D, main_D, inf_D, helper)
     END SUBROUTINE find_displacement
 
-    SUBROUTINE apply_displacements(mesh, mesh_i, n_nodes, displacements, size_change, new_sizes)
+    !------------------- APPLY DISPLACEMENTS ---------------------------------------------------------------------
+
+    SUBROUTINE apply_displacements(mesh, mesh_i, n_nodes, displacements, size_change, new_sizes, old_sizes)
         !In/Out variables: 
         DOUBLE PRECISION, INTENT(IN) :: displacements(:), mesh_i(:)
         DOUBLE PRECISION, INTENT(INOUT) :: mesh(:)
-        DOUBLE PRECISION, ALLOCATABLE, INTENT(OUT) :: size_change(:), new_sizes(:)
+        DOUBLE PRECISION, INTENT(INOUT) :: size_change(:), new_sizes(:), old_sizes(:)
         INTEGER, INTENT(IN) :: n_nodes
-
-        ! Local variables: 
-        DOUBLE PRECISION, ALLOCATABLE :: old_sizes(:)
-        ALLOCATE(size_change(n_nodes - 1))
+        
 
         mesh = mesh + displacements
 
@@ -251,8 +253,18 @@ CONTAINS
 
     END SUBROUTINE
 
+    !------------------- GET MESH VELOCITY ---------------------------------------------------------------------
+    SUBROUTINE get_m_velocity(displacements, dt, n_nodes, Umesh)
+        !In/out variables: 
+        DOUBLE PRECISION, INTENT(IN):: dt, displacements(:)
+        DOUBLE PRECISION, INTENT(INOUT) :: Umesh(:)
+        INTEGER, INTENT(IN) :: n_nodes
 
-    
+        Umesh = displacements / dt 
+
+    END SUBROUTINE
+        
+
 
             
         

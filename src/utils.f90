@@ -15,32 +15,18 @@ MODULE utils
 CONTAINS
     !--------------- GET PRIMITIVE VARIABLES: ----------------------------------------------
 
-    SUBROUTINE get_primitives(U, rho, vel, p)
-
-        ! In / out variables: 
-        DOUBLE PRECISION, INTENT(IN) :: U(: , :) 
-        DOUBLE PRECISION, INTENT(OUT) :: rho(:), vel(:), p(:)
-
-        ! Local variables: 
-        DOUBLE PRECISION, ALLOCATABLE :: rho_u(:), rho_E(:), E(:)
-        INTEGER :: n
-
-        ! Before assigning values to variables, fortrand needs to know their size: 
-        n = SIZE(U, 1)
-        ALLOCATE(rho_U(n), rho_E(n), E(n))
+SUBROUTINE get_primitives(U, rho, vel, p, E)
+    ! In out variables
+    DOUBLE PRECISION, INTENT(IN)  :: U(:, :) 
+    DOUBLE PRECISION, INTENT(OUT) :: rho(:), vel(:), p(:), E(:)
 
 
-        rho = U(1, :)
-        rho_u = U(2, :)
-        rho_E = U(3, :)
-
-        vel = rho_u/rho
-        E = rho_E / rho
-        p = (E - 0.5D0 * vel * vel)* rho * (1.4D0 - 1D0)
-
-        DEALLOCATE(rho_U, rho_E, E)
-
-    END SUBROUTINE get_primitives
+    rho = U(1, :)
+    vel = U(2, :) / U(1, :)
+    E   = U(3, :) / U(1, :)
+    p   = (U(3, :) - 0.5D0 * (U(2, :)**2 / U(1, :))) * 0.4D0
+    
+END SUBROUTINE get_primitives
 
     !--------------- LINSPACE: ---------------------------------------------------------
 
@@ -67,37 +53,36 @@ CONTAINS
 
     ! --------------- SHOCK DETECTOR ----------------------------------------------------
 
-        SUBROUTINE shock_sensor(U, n_nodes, shock_sens)
-            ! In/out variables: 
-            DOUBLE PRECISION, INTENT(IN) :: U(:,:)
-            INTEGER, INTENT(IN) :: n_nodes
-            DOUBLE PRECISION, ALLOCATABLE, INTENT(OUT) :: shock_sens(:)
+    SUBROUTINE shock_sensor(U, n_nodes, shock_sens)
+        ! In/out variables: 
+        DOUBLE PRECISION, INTENT(IN) :: U(:,:)
+        INTEGER, INTENT(IN) :: n_nodes
+        DOUBLE PRECISION, INTENT(INOUT) :: shock_sens(:)
 
-            ! Local variables: 
-            INTEGER :: i
-            DOUBLE PRECISION, ALLOCATABLE :: rho(:), vel(:), p(:)
+        ! Local variables: 
+        INTEGER :: i
+        DOUBLE PRECISION, ALLOCATABLE :: rho(:), vel(:), p(:), E(:)
 
-            ALLOCATE(shock_sens(n_nodes), rho(n_nodes), vel(n_nodes), p(n_nodes))
+        ALLOCATE(rho(n_nodes), vel(n_nodes), p(n_nodes), E(n_nodes))
 
-            shock_sens = 0
-            CALL get_primitives(U, rho, vel, p)
+        shock_sens = 0
+        CALL get_primitives(U, rho, vel, p, E)
 
-            ! The first and last node will be set to 0, no compression/dissipation is wanted there. 
-            DO i = 2, n_nodes - 1
-                shock_sens(i) = ABS(p(i-1) - 2.0d0*p(i) + p(i+1)) / ABS(p(i-1) + 2.0d0*p(i) + p(i+1))
-            END DO
+        ! The first and last node will be set to 0, no compression/dissipation is wanted there. 
+        DO i = 2, n_nodes - 1
+            shock_sens(i) = ABS(p(i-1) - 2.0d0*p(i) + p(i+1)) / ABS(p(i-1) + 2.0d0*p(i) + p(i+1))
+        END DO
 
-        END SUBROUTINE shock_sensor
+    END SUBROUTINE shock_sensor
 
     SUBROUTINE cell_sizes(mesh, n_nodes, sizes)
         ! In/out variables: 
         DOUBLE PRECISION, INTENT(IN) :: mesh(:)
         INTEGER, INTENT(IN) :: n_nodes
-        DOUBLE PRECISION, ALLOCATABLE, INTENT(OUT) :: sizes(:)
+        DOUBLE PRECISION, INTENT(INOUT) :: sizes(:)
 
         ! Local variables: 
         INTEGER :: i
-        ALLOCATE(sizes(n_nodes - 1))
 
         sizes = 0.0D0
         DO i = 1, n_nodes - 1

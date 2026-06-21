@@ -27,3 +27,6 @@ target_include_directories(solver PRIVATE
 
 # Li passem on trobar el json: 
 add_compile_definitions(CONFIG_PATH="${CMAKE_SOURCE_DIR}/config.json")
+
+# Aixo per errors: 
+set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -fcheck=all -g")
